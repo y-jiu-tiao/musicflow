@@ -316,7 +316,7 @@ function renderView(){
   main.innerHTML=`<div class="view player-layout">
   <button type="button" class="player-grabber" data-act="player-back" aria-label="收起播放器"></button><div class="art-wrap" id="player-art-area"><img class="artwork" id="cover" src="${t.art}" alt="《${t.name}》的抽象封面"><section id="player-inline" class="player-inline-queue" aria-label="播放列表" hidden><div class="player-queue-pager"><button type="button" class="quiet" data-act="player-list-next" aria-pressed="true">接下来播放</button><button type="button" class="quiet" data-act="player-list-history" aria-pressed="false">播放历史</button></div><div id="player-inline-content" tabindex="0"></div></section></div>
   <div class="player" aria-label="播放器">
-  <button type="button" class="quiet player-back" data-act="player-back" aria-label="收起播放器">⌄ 返回</button><p class="overline">正在播放</p><div class="track-heading"><div class="player-title-wrap"><h1 id="title" tabindex="-1">${t.name}</h1><p id="source">${escapeFlow(state.origin)}</p></div><span class="player-meta-actions" id="favorite-slot">${playerActions()}</span></div>
+  <button type="button" class="quiet player-back" data-act="player-back" aria-label="收起播放器">⌄ 返回</button><p class="overline">正在播放</p><div class="track-heading"><div class="player-title-wrap"><h1 id="title" tabindex="-1">${t.name}</h1><p id="source">${escapeFlow(state.origin)}</p></div><span class="player-meta-actions" id="favorite-slot" data-track="${state.track}">${playerActions()}</span></div>
   <section class="playback" aria-label="进度与播放控制"><input id="seek" type="range" step="1" min="0" max="${t.duration}" value="${Math.floor(state.pos)}" aria-label="播放进度"><div class="times"><span id="elapsed"></span><span id="duration"></span></div>
   <div class="transport"><button type="button" class="glyph prev" data-act="prev" aria-label="上一首">${icon('prev',true)}</button><button type="button" class="glyph primary-play" data-act="toggle" id="play" aria-label="播放"></button><button type="button" class="glyph next" data-act="next" aria-label="下一首">${icon('next',true)}</button></div></section>
   <div class="state-line"><span class="state-label" id="mode" aria-live="polite"></span><button type="button" id="inline-queue-toggle" class="quiet" data-act="queue" aria-pressed="false">${icon('queue')}待播</button></div>
@@ -343,9 +343,11 @@ function update(){
  }
  if(route!=='playing')return;
  const cover=$('#cover');
- if(cover.getAttribute('src')!==t.art){
-  cover.src=t.art;cover.alt='《'+t.name+'》的抽象封面';
-  $('#favorite-slot').innerHTML=playerActions();
+ if(cover.getAttribute('src')!==t.art)cover.src=t.art;
+ const alt='《'+t.name+'》的抽象封面';if(cover.alt!==alt)cover.alt=alt;
+ const actions=$('#favorite-slot'), trackKey=String(state.track);
+ if(actions.dataset.track!==trackKey){
+  actions.dataset.track=trackKey;actions.innerHTML=playerActions();
  }
  setText($('#title'),t.name);setText($('#source'),state.origin);
  const seek=$('#seek');
@@ -493,6 +495,12 @@ function launch(track){
  if(selecting||state.mode!=='waiting'||state.online)activatePlay();
  switchNav('playing',true);
 }
+function resetClassDemo(autoplay){
+ const recommend=state.recommend;
+ silenceSound();
+ state={...initial(),track:0,pos:72,origin:'午后片刻 · 断网演示',recommend,recs:[1,2]};
+ if(autoplay)activatePlay();
+}
 function action(a,el){
  if(accountAction(a,el)||libraryAction(a,el))return;
  const t=Number(el?.dataset?.track);
@@ -502,7 +510,7 @@ function action(a,el){
   case 'player-list-next':case 'player-list-history':mobileListMode=a.endsWith('next')?'next':'history';syncInlineChrome();$('#player-inline-content').scrollTop=0;break;
   case 'play-recent-inline':if(tracks[t]){launchContext(t,musicRecent(),'播放历史');renderQueue();}break;
   case 'real-set':launchContext(3,[3,4,5],'开放曲库');break;
-  case 'class-demo':state.context=[];state.contextTitle='';loadTrack(0,72,'午后片刻 · 断网演示');state.online=true;activatePlay();switchNav('playing',true);break;
+  case 'class-demo':resetClassDemo(true);switchNav('playing',true);break;
   case 'mix':if(mixPresets[t])launchContext(mixPresets[t][2][0],mixPresets[t][2],mixPresets[t][0]);break;
   case 'launch':state.context=[];state.contextTitle='';launch(t);break;
   case 'toggle':toggle();break;
@@ -511,7 +519,7 @@ function action(a,el){
   case 'offline':case 'drain':case 'online':network(a);break;
   case 'defer':if(state.mode==='ready')state.mode='paused';break;
   case 'resume':if(state.mode==='ready'&&state.online)activatePlay();break;
-  case 'reset':{const pref=state.recommend;state=initial();state.recommend=pref;}showNotice('已重置播放与网络状态');break;
+  case 'reset':resetClassDemo(false);showNotice('演示已回到《雨后的留白》1:12，点击播放可重新开始');break;
   case 'queue':
    if(route==='playing'&&handheld.matches){mobileListMode=mobileListMode?'':'next';syncInlineChrome();}
    else{renderQueue();dialog.showModal();}
