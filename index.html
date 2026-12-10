@@ -179,6 +179,35 @@ body[data-flow-page=playing] .mast{position:relative}
 :root[data-mf-theme=light] .tile{background:#fff9}
 :root[data-mf-theme=light] .tile:hover,:root[data-mf-theme=light] .tile:focus-within{background:#f4dce9}
 :root[data-mf-theme=light] :is(button,input):focus-visible{outline-color:#9a275e}
+
+.player-grabber,.player-queue-pager,.player-inline-queue{display:none}
+@media(max-width:899px){
+  body[data-flow-page=playing] .mast{display:none}
+  body[data-flow-page=playing] .app{padding-top:max(8px,env(safe-area-inset-top))}
+  .player-grabber{display:grid;place-items:center;grid-column:1/-1;justify-self:center;min-width:92px;min-height:44px;border:0;border-radius:20px;background:transparent;touch-action:none}
+  .player-grabber::before{content:"";width:49px;height:5px;border-radius:999px;background:var(--muted);opacity:.68}
+  .player-back{display:none}
+  .player-layout{grid-template-columns:minmax(0,1fr);gap:9px;padding-top:0}
+  .player-layout .art-wrap{width:100%;position:relative;display:grid;place-items:center;height:clamp(250px,45dvh,440px);margin:0 auto}
+  .player-layout .artwork{width:min(100%,43dvh,420px);max-height:100%;object-fit:cover;animation:flow-player-art .38s var(--ease) both}
+  .player-layout [data-flow-list=on] .artwork{visibility:hidden;animation:none}
+  .player-inline-queue:not([hidden]){display:flex;flex-direction:column;position:absolute;inset:0;border-radius:23px;padding:12px 14px;overflow:hidden;background:var(--glass);border:1px solid var(--line);animation:flow-inline .25s var(--ease) both;text-align:left}
+  .player-queue-pager{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:5px;flex-shrink:0}
+  .player-queue-pager button{flex:1;min-height:44px;padding-inline:9px}
+  .player-queue-pager .quiet[aria-pressed=true],#inline-queue-toggle[aria-pressed=true]{color:var(--pink);background:#9a5c8326;border-color:var(--pink)}
+  #player-inline-content{overflow-y:auto;min-height:0;scrollbar-width:thin;overscroll-behavior:contain;padding-right:4px}
+  #player-inline-content h3{margin:10px 0 4px;font-size:16px;letter-spacing:0}
+  #player-inline-content .note{font-size:13px;color:var(--muted)}
+  #player-inline-content .order li{min-height:54px}
+  #player-inline-content .order .glyph{width:44px;height:44px}
+  .player-layout.flow-enter{animation:flow-sheet-in .43s cubic-bezier(.2,.67,.24,1) both;will-change:transform}
+  .flow-sheet-ghost{position:fixed;z-index:9;inset:var(--ghost-top,0px) 0 0;overflow:hidden;pointer-events:none;background:var(--bg);border-radius:26px 26px 0 0}
+  @keyframes flow-sheet-in{from{opacity:.48;transform:translateY(100px) scale(.976)}to{opacity:1;transform:none}}
+  @keyframes flow-player-art{from{opacity:.42;transform:scale(.9)}to{opacity:1;transform:none}}
+  @keyframes flow-inline{from{opacity:0;transform:translateY(9px) scale(.99)}to{opacity:1;transform:none}}
+}
+@media(max-width:899px) and (max-height:760px){.player-layout .art-wrap{height:clamp(207px,40dvh,350px)}.player-layout .artwork{width:min(100%,38dvh,350px)}}
+
 </style>
 </head>
 <body>
@@ -237,14 +266,40 @@ function trackTile(t){const a=tracks[t];return `<article class="tile">
 function status(){return {idle:'待播放',playing:'正在播放',cached:'离线缓存',waiting:'等待网络',ready:'可恢复',paused:'主动暂停',done:'待播清单已播完'}[state.mode]}
 function statusNote(){return {waiting:'缓存已耗尽。曲目与进度已保留，等待网络。',ready:'网络已恢复。确认后，从刚才的位置继续。',paused:'保持暂停。网络切换不会替你恢复播放。',done:'剩余待播已结束。可以再次播放当前曲目。'}[state.mode]||''}
 function time(sec){return (Math.floor(sec/60))+':'+String(Math.floor(sec%60)).padStart(2,'0')}
+
+const handheld=matchMedia('(max-width:899px)');
+let listenOrigin={y:0,compact:false},mobileListMode='',gripStart=null,gripIgnore=0;
+function enterListen(){lastPage=route;listenOrigin={y:window.scrollY,compact};mobileListMode=''}
+function exitGhost(){
+ const source=main.firstElementChild;
+ if(!handheld.matches||!source||!source.animate||matchMedia('(prefers-reduced-motion:reduce)').matches||document.documentElement.dataset.reduceMotion==='true')return;
+ document.querySelector('.flow-sheet-ghost')?.remove();
+ const layer=document.createElement('div');layer.className='flow-sheet-ghost';layer.inert=true;layer.setAttribute('aria-hidden','true');
+ const copy=source.cloneNode(true);copy.removeAttribute('id');copy.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'));copy.style.animation='none';layer.append(copy);
+ layer.style.setProperty('--ghost-top',Math.max(0,source.getBoundingClientRect().top)+'px');
+ document.body.append(layer);
+ const a=layer.animate([{transform:'translateY(0) scale(1)',opacity:1},{transform:'translateY(62vh) scale(.93)',opacity:0}],{duration:330,easing:'cubic-bezier(.25,.68,.28,1)'});
+ a.onfinish=a.oncancel=()=>layer.remove();
+}
+function afterListenNav(previous,focus){
+ const restoring=previous==='playing'&&route===lastPage&&handheld.matches;
+ if(restoring){window.scrollTo(0,listenOrigin.y);lastScroll=window.scrollY;setCompact(listenOrigin.compact&&lastScroll>18)}
+ else{window.scrollTo(0,0);resetDock()}
+ if(route==='playing'&&previous!=='playing'&&handheld.matches)main.firstElementChild?.classList.add('flow-enter');
+ if(focus){
+  const el=restoring?$('.dock-shell .mini-track'):route==='search'?$('#flow-search'):main.querySelector('h1');
+  el?.focus({preventScroll:true});
+ }
+}
 function switchNav(to,focus=false){
  if(!routes.includes(to)||to===route){if(to==='search')$('#flow-search')?.focus({preventScroll:true});return}
- if(to==='playing'&&route!=='playing')lastPage=route;
+ const previous=route;
+ if(to==='playing'&&previous!=='playing')enterListen();
+ if(previous==='playing')exitGhost();
  history.pushState(null,'','#'+to);
- route=to;renderView();window.scrollTo(0,0);resetDock();
- if(focus) (to==='search'?$('#flow-search'):main.querySelector('h1'))?.focus({preventScroll:true});
+ route=to;renderView();afterListenNav(previous,focus);
 }
-function browserNav(){const target=readRoute();if(target!==route){if(target==='playing'&&route!=='playing')lastPage=route;route=target;renderView();resetDock()}}
+function browserNav(){const target=readRoute();if(target===route)return;const previous=route;if(target==='playing')enterListen();if(previous==='playing')exitGhost();route=target;renderView();afterListenNav(previous,false)}
 window.addEventListener('popstate',browserNav);
 window.addEventListener('hashchange',browserNav);
 function renderView(){
@@ -257,16 +312,16 @@ function renderView(){
  else {
   const t=tracks[state.track];
   main.innerHTML=`<div class="view player-layout">
-  <div class="art-wrap"><img class="artwork" id="cover" src="${t.art}" alt="《${t.name}》的抽象封面"></div>
+  <button type="button" class="player-grabber" data-act="player-back" aria-label="收起播放器"></button><div class="art-wrap" id="player-art-area"><img class="artwork" id="cover" src="${t.art}" alt="《${t.name}》的抽象封面"><section id="player-inline" class="player-inline-queue" aria-label="播放列表" hidden><div class="player-queue-pager"><button type="button" class="quiet" data-act="player-list-next" aria-pressed="true">接下来播放</button><button type="button" class="quiet" data-act="player-list-history" aria-pressed="false">播放历史</button></div><div id="player-inline-content" tabindex="0"></div></section></div>
   <div class="player" aria-label="播放器">
   <button type="button" class="quiet player-back" data-act="player-back" aria-label="收起播放器">⌄ 返回</button><p class="overline">正在播放</p><div class="track-heading"><div class="player-title-wrap"><h1 id="title" tabindex="-1">${t.name}</h1><p id="source">${escapeFlow(state.origin)}</p></div><span class="player-meta-actions" id="favorite-slot">${playerActions()}</span></div>
   <section class="playback" aria-label="进度与播放控制"><input id="seek" type="range" step="1" min="0" max="${t.duration}" value="${Math.floor(state.pos)}" aria-label="播放进度"><div class="times"><span id="elapsed"></span><span id="duration"></span></div>
   <div class="transport"><button type="button" class="glyph prev" data-act="prev" aria-label="上一首">${icon('prev',true)}</button><button type="button" class="glyph primary-play" data-act="toggle" id="play" aria-label="播放"></button><button type="button" class="glyph next" data-act="next" aria-label="下一首">${icon('next',true)}</button></div></section>
-  <div class="state-line"><span class="state-label" id="mode" aria-live="polite"></span><button type="button" class="quiet" data-act="queue">${icon('queue')}待播</button></div>
+  <div class="state-line"><span class="state-label" id="mode" aria-live="polite"></span><button type="button" id="inline-queue-toggle" class="quiet" data-act="queue" aria-pressed="false">${icon('queue')}待播</button></div>
   <div class="recovery glass" id="recovery" hidden><p id="recovery-message"></p><div class="recover-actions" id="rec-buttons" hidden><button type="button" class="pill" data-act="resume">继续播放</button><button type="button" class="quiet" data-act="defer">暂不恢复</button></div></div>
   <details class="controls" id="scenarios"><summary>演示控制</summary><p>模拟网络变化。此网页只演示交互，不播放音频。</p><div class="controls-row"><button type="button" class="quiet" id="offline" data-act="offline">断网</button><button type="button" class="quiet" id="drain" data-act="drain">缓存耗尽</button><button type="button" class="quiet" id="online" data-act="online">恢复网络</button><button type="button" class="quiet" data-act="reset">重置演示</button></div></details></div></div>`;
  }
- update();
+ syncInlineChrome();update();
 }
 function playerActions(){const id=state.track;return favored(id)+'<button type="button" class="glyph" data-act="lib-add" data-track="'+id+'" aria-label="加入歌单">'+icon('plus')+'</button>'}
 function setText(el,value){if(el&&el.textContent!==value)el.textContent=value}
@@ -308,11 +363,32 @@ function recommended(){
  if(!state.recommend)return [];
  return state.recs.filter(i=>i!==state.track&&!state.manual.includes(i)&&!state.context.includes(i));
 }
+
+function syncInlineChrome(){
+ if(route!=='playing')return;
+ const area=$('#player-art-area'),panel=$('#player-inline'),toggle=$('#inline-queue-toggle');
+ const show=Boolean(mobileListMode&&handheld.matches);
+ area.dataset.flowList=show?'on':'off';
+ panel.hidden=!show;toggle.setAttribute('aria-pressed',String(show));
+ if(show){renderQueue();}
+}
+function queueTarget(){return dialog.open?queueContent:$('#player-inline-content')??queueContent}
+function renderInlineQueue(markup){
+ if(!mobileListMode||route!=='playing'||!handheld.matches)return;
+ const dest=$('#player-inline-content');if(!dest)return;
+ const panel=$('#player-inline');
+ panel.querySelector('[data-act="player-list-next"]').setAttribute('aria-pressed',String(mobileListMode==='next'));
+ panel.querySelector('[data-act="player-list-history"]').setAttribute('aria-pressed',String(mobileListMode==='history'));
+ if(mobileListMode==='next'){const x=dest.scrollTop;dest.innerHTML=markup.replace(' id="manual-list"','');dest.scrollTop=x;return}
+ const ids=musicRecent();
+ dest.innerHTML=ids.length?'<ol class="order">'+ids.map(i=>'<li><img src="'+tracks[i].art+'" alt=""><strong>'+tracks[i].name+'</strong><button type="button" class="glyph" data-act="play-recent-inline" data-track="'+i+'" aria-label="播放《'+tracks[i].name+'》">'+icon('play',true)+'</button></li>').join('')+'</ol>':'<p class="note">暂时没有播放历史。</p>';
+}
 function renderQueue(){
  const row=(id,manual,i)=>`<li><img src="${tracks[id].art}" alt=""><strong>${tracks[id].name}</strong>${
  manual? `<button type="button" class="glyph" data-act="raise" data-track="${id}" aria-label="上移《${tracks[id].name}》" ${i===0?'disabled':''}>${icon('up')}</button><button type="button" class="glyph" data-act="lower" data-track="${id}" aria-label="下移《${tracks[id].name}》" ${i===state.manual.length-1?'disabled':''}>${icon('down')}</button>`:
  `<button type="button" class="glyph" data-act="enqueue" data-track="${id}" aria-label="把《${tracks[id].name}》加入手动待播">${icon('plus')}</button>`}</li>`;
  queueContent.innerHTML=`<p class="note">手动待播 → 当前列表 → 推荐续播</p><h3>手动待播</h3>${state.manual.length?`<ol class="order" id="manual-list">${state.manual.map((i,n)=>row(i,true,n)).join('')}</ol>`:'<p class="note">暂无手动歌曲。</p>'}${state.context.length?`<h3>当前列表 · ${escapeFlow(state.contextTitle)}</h3><ol class="order">${state.context.map((i,n)=>row(i,false,n)).join('')}</ol>`:''}<h3>为你推荐</h3>${recommended().length?`<ol class="order">${recommended().map((i,n)=>row(i,false,n)).join('')}</ol>`:'<p class="note">暂无推荐。</p>'}<div class="spacer"></div><div class="dialog-actions"><span>推荐续播</span><button type="button" class="quiet" data-act="recommend" aria-pressed="${state.recommend}">${state.recommend?'已开启':'已关闭'}</button></div>`;
+ renderInlineQueue(queueContent.innerHTML);
 }
 function loadTrack(t,pos=0,origin=tracks[t].by){state.track=t;state.pos=pos;state.origin=origin;state.drained=false}
 function activatePlay(){
@@ -373,7 +449,9 @@ function action(a,el){
  const t=Number(el?.dataset?.track);
  switch(a){
   case 'expand-dock':setCompact(false);document.querySelector('#tabs [aria-current="page"]')?.focus({preventScroll:true});break;
-  case 'player-back':goListeningBack();break;
+  case 'player-back':if(performance.now()>=gripIgnore)goListeningBack();break;
+  case 'player-list-next':case 'player-list-history':mobileListMode=a.endsWith('next')?'next':'history';syncInlineChrome();$('#player-inline-content').scrollTop=0;break;
+  case 'play-recent-inline':if(tracks[t]){launchContext(t,musicRecent(),'播放历史');renderQueue();}break;
   case 'mix':if(mixPresets[t])launchContext(mixPresets[t][2][0],mixPresets[t][2],mixPresets[t][0]);break;
   case 'launch':state.context=[];state.contextTitle='';launch(t);break;
   case 'toggle':toggle();break;
@@ -383,11 +461,14 @@ function action(a,el){
   case 'defer':if(state.mode==='ready')state.mode='paused';break;
   case 'resume':if(state.mode==='ready'&&state.online)activatePlay();break;
   case 'reset':{const pref=state.recommend;state=initial();state.recommend=pref;}showNotice('已重置播放与网络状态');break;
-  case 'queue':renderQueue();dialog.showModal();break;
+  case 'queue':
+   if(route==='playing'&&handheld.matches){mobileListMode=mobileListMode?'':'next';syncInlineChrome();}
+   else{renderQueue();dialog.showModal();}
+   break;
   case 'close':dialog.close();break;
-  case 'recommend':state.recommend=!state.recommend;persistAccountPrefs();renderQueue();queueContent.querySelector('[data-act="recommend"]')?.focus();break;
+  case 'recommend':state.recommend=!state.recommend;persistAccountPrefs();renderQueue();queueTarget().querySelector('[data-act="recommend"]')?.focus({preventScroll:true});break;
   case 'enqueue':
-   if(tracks[t]&&t!==state.track&&!state.manual.includes(t)){state.manual.push(t);renderQueue();queueContent.querySelector('[data-act="recommend"]')?.focus();showNotice('已加入手动待播')}
+   if(tracks[t]&&t!==state.track&&!state.manual.includes(t)){state.manual.push(t);renderQueue();queueTarget().querySelector('[data-act="recommend"]')?.focus({preventScroll:true});showNotice('已加入手动待播')}
    break;
   case 'raise':case 'lower':{
    const cur=state.manual.indexOf(t), to=cur+(a==='raise'?-1:1);
@@ -395,7 +476,7 @@ function action(a,el){
     [state.manual[cur],state.manual[to]]=[state.manual[to],state.manual[cur]];
     renderQueue();
     const opposite=a==='raise'?'lower':'raise';
-    (queueContent.querySelector(`[data-act="${a}"][data-track="${t}"]:not([disabled])`)||queueContent.querySelector(`[data-act="${opposite}"][data-track="${t}"]`))?.focus();
+    (queueTarget().querySelector(`[data-act="${a}"][data-track="${t}"]:not([disabled])`)||queueTarget().querySelector(`[data-act="${opposite}"][data-track="${t}"]`))?.focus();
    }
    break;
   }
@@ -415,7 +496,7 @@ function action(a,el){
    break;
   }
  }
- if(dialog.open&&['next','prev','reset'].includes(a))renderQueue();
+ if((dialog.open||mobileListMode)&&['next','prev','reset'].includes(a))renderQueue();
  update();
 }
 document.addEventListener('click',e=>{
@@ -438,7 +519,7 @@ function tick(){
  const now=performance.now(), dt=Math.max(0,Math.min(1.2,(now-lastClock)/1000));lastClock=now;
  if(playing()){
   state.pos=Math.min(tracks[state.track].duration,state.pos+dt);
-  if(state.pos>=tracks[state.track].duration){next();if(dialog.open)renderQueue();}
+  if(state.pos>=tracks[state.track].duration){next();if(dialog.open||(route==='playing'&&mobileListMode))renderQueue();}
   update();
  }
 }
@@ -525,10 +606,19 @@ function playNext(t){
  if(!tracks[t])return;
  if(t===state.track){showNotice('这首歌正在播放');return}
  state.manual=[t,...state.manual.filter(id=>id!==t)];
- state.context=state.context.filter(id=>id!==t);if(dialog.open)renderQueue();showNotice('已设为下一首播放');
+ state.context=state.context.filter(id=>id!==t);if(dialog.open||(route==='playing'&&mobileListMode))renderQueue();showNotice('已设为下一首播放');
 }
 function setMusicIdentity(id){loadMusicProfile(id);renderView()}
 function goListeningBack(){switchNav(lastPage,true)}
+document.addEventListener('pointerdown',e=>{if(e.target.closest('.player-grabber')&&e.button===0)gripStart={id:e.pointerId,x:e.clientX,y:e.clientY}});
+document.addEventListener('pointerup',e=>{
+ if(!gripStart||e.pointerId!==gripStart.id)return;
+ const close=e.clientY-gripStart.y>42&&Math.abs(e.clientX-gripStart.x)<66;gripStart=null;
+ if(close){gripIgnore=performance.now()+380;goListeningBack()}
+});
+document.addEventListener('pointercancel',()=>{gripStart=null});
+handheld.addEventListener('change',()=>{if(route==='playing'){mobileListMode='';syncInlineChrome()}});
+
 document.addEventListener('input',e=>{if(e.target.id==='flow-search'){query=e.target.value;paintSearch()}});
 
 /* The demo identity is local to this browser. It never accepts credentials. */
@@ -621,7 +711,7 @@ function mfRenderAccount(focusAction){
 function mfSyncAccountPreferences(){
  persistAccountPrefs();
  mfPaintAccountPrefs();
- if(dialog.open)renderQueue();
+ if(dialog.open||(route==='playing'&&mobileListMode))renderQueue();
  if(typeof update==='function')update();
 }
 function mfSetAccount(nextAccount){
