@@ -208,6 +208,7 @@ body[data-flow-page=playing] .mast{position:relative}
 }
 @media(max-width:899px) and (max-height:760px){.player-layout .art-wrap{height:clamp(207px,40dvh,350px)}.player-layout .artwork{width:min(100%,38dvh,350px)}}
 
+.hero-actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-top:20px}.hero-actions .pill{margin:0}.hero-actions .quiet{color:#fff7f9}.audio-credits{margin-top:28px;color:var(--muted);font-size:13px;padding-bottom:8px}.audio-credits summary{cursor:pointer}.audio-credits ul{padding-left:1.2rem}.audio-credits a{color:var(--ink)}
 </style>
 </head>
 <body>
@@ -235,7 +236,7 @@ body[data-flow-page=playing] .mast{position:relative}
 <nav id="tabs" class="tabs" aria-label="主要页面"><span class="lens" aria-hidden="true"></span><button type="button" class="tab" data-nav="home"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg><span class="tab-label">主页</span></button><button type="button" class="tab" data-nav="discover"><svg class="icon" aria-hidden="true"><use href="#i-compass"/></svg><span class="tab-label">新发现</span></button><button type="button" class="tab" data-nav="radio"><svg class="icon" aria-hidden="true"><use href="#i-radio"/></svg><span class="tab-label">广播</span></button><button type="button" class="tab" data-nav="mine"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg><span class="tab-label">我的</span></button><button type="button" class="tab" data-nav="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span class="tab-label">搜索</span></button></nav><button type="button" id="compact-current" class="compact-nav" data-act="expand-dock" aria-label="展开导航"></button><button type="button" id="compact-search" class="compact-search" data-nav="search" aria-label="搜索"><svg class="icon"><use href="#i-search"/></svg></button><div class="dock-end"><button type="button" class="quiet" data-act="queue"><svg class="icon"><use href="#i-queue"/></svg>待播清单</button></div>
 </footer>
 <dialog id="queue" class="dialog glass" aria-labelledby="queue-heading"><div class="dialog-head"><h2 id="queue-heading">接下来播放</h2><button type="button" class="glyph" data-act="close" aria-label="关闭待播"><svg class="icon"><use href="#i-close"/></svg></button></div><div id="queue-content"></div></dialog>
-<dialog id="account-panel" class="dialog glass account-panel" aria-label="账户"></dialog><dialog id="library-panel" class="dialog glass" aria-label="歌单"></dialog><div id="notice" class="notice glass" aria-live="polite"></div>
+<dialog id="account-panel" class="dialog glass account-panel" aria-label="账户"></dialog><dialog id="library-panel" class="dialog glass" aria-label="歌单"></dialog><audio id="real-audio" preload="none"></audio><div id="notice" class="notice glass" aria-live="polite"></div>
 <script>
 'use strict';
 const $=q=>document.querySelector(q);
@@ -249,11 +250,12 @@ const art=(theme)=>{
 const tracks=[
  {name:'雨后的留白',by:'午后片刻',duration:220,art:art(0),cached:true},
  {name:'城市慢镜',by:'林间来信',duration:196,art:art(1),cached:false},
- {name:'云层之间',by:'南风电台',duration:246,art:art(2),cached:false}
+ {name:'云层之间',by:'南风电台',duration:246,art:art(2),cached:false},
+{name:'Gymnopédie No. 1',by:'Kevin MacLeod',duration:187.089,art:art(0),cached:false,audio:'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Gymnopedie%20No%201.mp3',source:'https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100787'},{name:'Clean Soul',by:'Kevin MacLeod',duration:306.73,art:art(1),cached:false,audio:'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Clean%20Soul.mp3',source:'https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1300033'},{name:'Carefree',by:'Kevin MacLeod',duration:205.14,art:art(2),cached:false,audio:'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Carefree.mp3',source:'https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1400037'}
 ];
 const routes=['home','discover','radio','mine','search','playing'];
 let favs=new Set();try{favs=new Set(JSON.parse(localStorage.getItem('musicflow-favorites')||'[]').filter(x=>tracks[x]));}catch{}
-const initial=()=>({track:0,pos:72,online:true,drained:false,mode:'idle',manual:[],recommend:true,recs:[1,2],context:[],contextTitle:'',origin:'午后片刻 · 短推荐',history:[]});
+const initial=()=>({track:3,pos:0,online:true,drained:false,mode:'idle',manual:[],recommend:true,recs:[1,2,3,4,5],context:[],contextTitle:'',origin:'Kevin MacLeod',history:[]});
 let state=initial(), route=readRoute(), timer, noteTimeout, lastClock=performance.now();
 function readRoute(){const v=location.hash.slice(1);return routes.includes(v)?v:'home'}
 function playing(){return state.mode==='playing'||state.mode==='cached'}
@@ -263,7 +265,7 @@ function favored(t){return `<button type="button" class="glyph favorite" data-lo
 function trackTile(t){const a=tracks[t];return `<article class="tile">
 <button type="button" class="track-launch" data-act="launch" data-track="${t}" aria-label="播放《${a.name}》">
 <img class="thumb" src="${a.art}" alt=""><span><strong>${a.name}</strong><small>${a.by}</small></span></button>${favored(t)}<button type="button" class="glyph" data-act="lib-add" data-track="${t}" aria-label="把《${a.name}》加入歌单">${icon('plus')}</button><button type="button" class="glyph" data-act="lib-next" data-track="${t}" aria-label="下一首播放《${a.name}》">${icon('queue')}</button></article>`}
-function status(){return {idle:'待播放',playing:'正在播放',cached:'离线缓存',waiting:'等待网络',ready:'可恢复',paused:'主动暂停',done:'待播清单已播完'}[state.mode]}
+function status(){return {idle:'待播放',playing:realTrack()&&(audioEl.paused||audioEl.readyState<2)&&!audioEl.ended?'正在缓冲':'正在播放',cached:'离线缓存',waiting:'等待网络',ready:'可恢复',paused:'主动暂停',done:'待播清单已播完'}[state.mode]}
 function statusNote(){return {waiting:'缓存已耗尽。曲目与进度已保留，等待网络。',ready:'网络已恢复。确认后，从刚才的位置继续。',paused:'保持暂停。网络切换不会替你恢复播放。',done:'剩余待播已结束。可以再次播放当前曲目。'}[state.mode]||''}
 function time(sec){return (Math.floor(sec/60))+':'+String(Math.floor(sec%60)).padStart(2,'0')}
 
@@ -319,7 +321,7 @@ function renderView(){
   <div class="transport"><button type="button" class="glyph prev" data-act="prev" aria-label="上一首">${icon('prev',true)}</button><button type="button" class="glyph primary-play" data-act="toggle" id="play" aria-label="播放"></button><button type="button" class="glyph next" data-act="next" aria-label="下一首">${icon('next',true)}</button></div></section>
   <div class="state-line"><span class="state-label" id="mode" aria-live="polite"></span><button type="button" id="inline-queue-toggle" class="quiet" data-act="queue" aria-pressed="false">${icon('queue')}待播</button></div>
   <div class="recovery glass" id="recovery" hidden><p id="recovery-message"></p><div class="recover-actions" id="rec-buttons" hidden><button type="button" class="pill" data-act="resume">继续播放</button><button type="button" class="quiet" data-act="defer">暂不恢复</button></div></div>
-  <details class="controls" id="scenarios"><summary>演示控制</summary><p>模拟网络变化。此网页只演示交互，不播放音频。</p><div class="controls-row"><button type="button" class="quiet" id="offline" data-act="offline">断网</button><button type="button" class="quiet" id="drain" data-act="drain">缓存耗尽</button><button type="button" class="quiet" id="online" data-act="online">恢复网络</button><button type="button" class="quiet" data-act="reset">重置演示</button></div></details></div></div>`;
+  <details class="controls" id="scenarios"><summary>演示控制</summary><p>这里只模拟断网，不改变设备网络。示例曲目为静音，开放曲库可播放完整录音。</p><div class="controls-row"><button type="button" class="quiet" id="offline" data-act="offline">断网</button><button type="button" class="quiet" id="drain" data-act="drain">缓存耗尽</button><button type="button" class="quiet" id="online" data-act="online">恢复网络</button><button type="button" class="quiet" data-act="reset">重置演示</button></div></details></div></div>`;
  }
  syncInlineChrome();update();
 }
@@ -327,6 +329,7 @@ function playerActions(){const id=state.track;return favored(id)+'<button type="
 function setText(el,value){if(el&&el.textContent!==value)el.textContent=value}
 function update(){
  const t=tracks[state.track], mode=status(), isPlaying=playing();
+ if(!realTrack()||state.mode!=='playing')silenceSound();
  const title=$('#mini-name'), image=$('#mini-art');
  setText(title,t.name);setText($('#mini-status'),mode+' · '+time(state.pos));
  if(image.getAttribute('src')!==t.art)image.src=t.art;
@@ -361,7 +364,7 @@ function update(){
 }
 function recommended(){
  if(!state.recommend)return [];
- return state.recs.filter(i=>i!==state.track&&!state.manual.includes(i)&&!state.context.includes(i));
+ return state.recs.filter(i=>Boolean(tracks[i].audio)===realTrack()&&i!==state.track&&!state.manual.includes(i)&&!state.context.includes(i));
 }
 
 function syncInlineChrome(){
@@ -390,8 +393,54 @@ function renderQueue(){
  queueContent.innerHTML=`<p class="note">手动待播 → 当前列表 → 推荐续播</p><h3>手动待播</h3>${state.manual.length?`<ol class="order" id="manual-list">${state.manual.map((i,n)=>row(i,true,n)).join('')}</ol>`:'<p class="note">暂无手动歌曲。</p>'}${state.context.length?`<h3>当前列表 · ${escapeFlow(state.contextTitle)}</h3><ol class="order">${state.context.map((i,n)=>row(i,false,n)).join('')}</ol>`:''}<h3>为你推荐</h3>${recommended().length?`<ol class="order">${recommended().map((i,n)=>row(i,false,n)).join('')}</ol>`:'<p class="note">暂无推荐。</p>'}<div class="spacer"></div><div class="dialog-actions"><span>推荐续播</span><button type="button" class="quiet" data-act="recommend" aria-pressed="${state.recommend}">${state.recommend?'已开启':'已关闭'}</button></div>`;
  renderInlineQueue(queueContent.innerHTML);
 }
-function loadTrack(t,pos=0,origin=tracks[t].by){state.track=t;state.pos=pos;state.origin=origin;state.drained=false}
+
+const audioEl=$('#real-audio');
+let soundTrack=-1,soundIntent=0,pendingSoundSeek=null;
+function realTrack(){return Boolean(tracks[state.track]?.audio)}
+function silenceSound(){
+ if(!audioEl.paused||state.mode!=='playing'){++soundIntent;if(!audioEl.paused)audioEl.pause()}
+}
+function realSeek(pos){
+ if(!realTrack()||soundTrack!==state.track)return;
+ if(audioEl.readyState<1){pendingSoundSeek=pos;return}
+ pendingSoundSeek=null;
+ try{audioEl.currentTime=pos;}catch{}
+}
+function failSound(track,intent){
+ if(soundTrack!==track||state.track!==track||soundIntent!==intent||state.mode!=='playing')return;
+ state.mode='paused';silenceSound();showNotice('音源暂时连不上或被浏览器拦住。请再点一次播放。');update();
+}
+function startSound(){
+ const id=state.track,t=tracks[id];if(!t?.audio)return;
+ const mediaErr=Boolean(audioEl.error);
+ if(soundTrack!==id||mediaErr){
+  soundTrack=id;pendingSoundSeek=state.pos;audioEl.src=t.audio;
+ }else if(audioEl.readyState>=1&&Math.abs(audioEl.currentTime-state.pos)>.25)realSeek(state.pos);
+ if(!Number.isFinite(audioEl.duration))pendingSoundSeek=state.pos;
+ let stamp=++soundIntent;
+ try{
+  audioEl.play()?.then(()=>{if(stamp===soundIntent&&state.track===id&&state.mode==='playing'){rememberMusicTrack(id);update()}}).catch(()=>failSound(id,stamp));
+ }catch{failSound(id,stamp);}
+}
+audioEl.addEventListener('loadedmetadata',()=>{
+ if(soundTrack!==state.track||!realTrack())return;
+ if(pendingSoundSeek!==null)realSeek(pendingSoundSeek);
+ if(Number.isFinite(audioEl.duration))tracks[state.track].duration=audioEl.duration;
+ update();
+});
+audioEl.addEventListener('error',()=>{if(audioEl.error)failSound(soundTrack,soundIntent)});
+audioEl.addEventListener('ended',()=>{
+ if(!realTrack()||soundTrack!==state.track||state.mode!=='playing')return;
+ state.pos=tracks[state.track].duration;next();if(dialog.open||mobileListMode)renderQueue();update();
+});
+function musicCredits(){
+ const entries=tracks.filter(t=>t.audio).map(t=>'<li><a href="'+t.source+'" target="_blank" rel="noopener noreferrer">'+t.name+'</a> · Kevin MacLeod (incompetech.com)</li>').join('');
+ return '<details class="audio-credits"><summary>音源与授权</summary><ul>'+entries+'</ul><p>以上完整录音依据 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> 使用，音频未修改。</p></details>';
+}
+
+function loadTrack(t,pos=0,origin=tracks[t].by){if(!audioEl.paused){++soundIntent;audioEl.pause()}state.track=t;state.pos=pos;state.origin=origin;state.drained=false}
 function activatePlay(){
+ if(realTrack()&&state.online){state.mode='playing';if(state.pos>=tracks[state.track].duration)state.pos=0;startSound();return}
  if(!state.online&&(!tracks[state.track].cached||state.drained)){state.mode='waiting';return}
  state.mode=state.online?'playing':'cached';lastClock=performance.now();
  if(state.pos>=tracks[state.track].duration)state.pos=0;
@@ -452,6 +501,8 @@ function action(a,el){
   case 'player-back':if(performance.now()>=gripIgnore)goListeningBack();break;
   case 'player-list-next':case 'player-list-history':mobileListMode=a.endsWith('next')?'next':'history';syncInlineChrome();$('#player-inline-content').scrollTop=0;break;
   case 'play-recent-inline':if(tracks[t]){launchContext(t,musicRecent(),'播放历史');renderQueue();}break;
+  case 'real-set':launchContext(3,[3,4,5],'开放曲库');break;
+  case 'class-demo':state.context=[];state.contextTitle='';loadTrack(0,72,'午后片刻 · 断网演示');state.online=true;activatePlay();switchNav('playing',true);break;
   case 'mix':if(mixPresets[t])launchContext(mixPresets[t][2][0],mixPresets[t][2],mixPresets[t][0]);break;
   case 'launch':state.context=[];state.contextTitle='';launch(t);break;
   case 'toggle':toggle();break;
@@ -510,13 +561,14 @@ dialog.addEventListener('click',e=>{
  const r=dialog.getBoundingClientRect();
  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();
 });
-document.addEventListener('input',e=>{if(e.target.id==='seek'){state.pos=Number(e.target.value);lastClock=performance.now();if(state.mode==='done')state.mode='paused';update()}});
+document.addEventListener('input',e=>{if(e.target.id==='seek'){state.pos=Number(e.target.value);realSeek(state.pos);lastClock=performance.now();if(state.mode==='done')state.mode='paused';update()}});
 document.addEventListener('keydown',e=>{
  if(e.code!=='Space'||e.repeat||document.querySelector('dialog[open]')||e.target.closest('input,button,summary,[contenteditable]'))return;
  e.preventDefault();toggle();update();
 });
 function tick(){
  const now=performance.now(), dt=Math.max(0,Math.min(1.2,(now-lastClock)/1000));lastClock=now;
+ if(playing()&&realTrack()){if(soundTrack===state.track&&audioEl.readyState>=1&&pendingSoundSeek===null)state.pos=audioEl.currentTime;update();return}
  if(playing()){
   state.pos=Math.min(tracks[state.track].duration,state.pos+dt);
   if(state.pos>=tracks[state.track].duration){next();if(dialog.open||(route==='playing'&&mobileListMode))renderQueue();}
@@ -579,12 +631,12 @@ function shelves(title,body,action=''){return '<section class="shelf"><div class
 function songList(ids){return '<div class="shelf-grid">'+ids.map(trackTile).join('')+'</div>'}
 function renderHome(){
  const recent=musicRecent(), sample=[0,1,2];
- return '<div class="view">'+flowHead('主页','好听的，总会回来。')+'<section class="hero home-hero" aria-label="专属精选"><img src="'+tracks[0].art+'" class="hero-bg" alt=""><div class="hero-copy"><p class="eyebrow">专属精选</p><h2>雨后的留白</h2><p class="desc">给自己一点安静的时间。从这首开始，找回刚才的节奏。</p><button type="button" class="pill" data-act="launch" data-track="0">'+icon('play',true)+'开始播放</button></div></section>'+
+ return '<div class="view">'+flowHead('主页','好听的，总会回来。')+'<section class="hero home-hero" aria-label="开放曲库"><img src="'+tracks[3].art+'" class="hero-bg" alt=""><div class="hero-copy"><p class="eyebrow">开放曲库 · 完整录音</p><h2>Gymnopédie No. 1</h2><p class="desc">从萨蒂的钢琴曲开始。收录 Kevin MacLeod 的三首开放授权录音。</p><div class="hero-actions"><button type="button" class="pill" data-act="real-set">'+icon('play',true)+'播放真实音乐</button><button type="button" class="quiet" data-act="class-demo">静音断网演示</button></div></div></section>'+
  shelves('最近播放',recent.length?cards(recent):'<div class="empty"><h3>还没有播放记录</h3><p>播过的歌曲会放在这里，也可以在「我的」查看。</p></div>','<button class="quiet" type="button" data-nav="mine">前往我的</button>')+
- shelves('今天想听什么',cards(sample),'<button class="quiet" type="button" data-nav="discover">更多发现</button>')+shelves('此刻的电台',mixCards())+'</div>';
+ shelves('今天想听什么',cards(sample),'<button class="quiet" type="button" data-nav="discover">更多发现</button>')+shelves('真实曲目',cards([3,4,5]))+shelves('此刻的电台',mixCards())+musicCredits()+'</div>';
 }
 function mixCards(){return '<div class="mix-grid">'+mixPresets.map(([title,sub,ids],i)=>'<button class="mix-card" data-act="mix" data-track="'+i+'" type="button"><strong>'+title+'</strong><small>'+sub+'</small></button>').join('')+'</div>'}
-function renderDiscover(){return '<div class="view">'+flowHead('新发现','按心情找音乐，不用从头翻歌单。')+shelves('按心情听',mixCards())+shelves('新内容',songList(tracks.map((_,i)=>i)))+'</div>'}
+function renderDiscover(){return '<div class="view">'+flowHead('新发现','按心情找音乐，不用从头翻歌单。')+shelves('按心情听',mixCards())+shelves('真实曲目',songList([3,4,5]))+shelves('交互演示曲目（静音）',songList([0,1,2]))+musicCredits()+'</div>'}
 function renderRadio(){return '<div class="view">'+flowHead('广播','选一个电台，让这组示例曲目依次播放。')+shelves('精选电台',mixCards())+shelves('电台曲目',songList([2,0,1]))+'</div>'}
 function renderSearch(){return '<div class="view">'+flowHead('搜索','查找歌曲、艺人或歌单。')+'<label class="search-field glass">'+icon('search')+'<input id="flow-search" type="search" maxlength="80" autocomplete="off" aria-label="搜索歌曲、艺人或歌单" placeholder="歌曲、艺人或歌单" value="'+escapeFlow(query)+'"></label><div id="search-results" class="search-results" aria-live="polite"></div></div>'}
 function paintSearch(){
