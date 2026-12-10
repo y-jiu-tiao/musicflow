@@ -278,7 +278,7 @@ body[data-flow-page=playing] .mast{position:relative}
 </div>
 <footer class="dock-shell glass" aria-label="乐流导航与迷你播放器">
 <div class="mini"><button type="button" class="mini-track" data-nav="playing"><img id="mini-art" alt=""><span class="mini-title"><strong id="mini-name"></strong><small id="mini-status"></small></span></button><div class="mini-controls"><button type="button" class="glyph" id="mini-play" data-act="toggle" aria-label="播放"></button><button type="button" class="glyph next" data-act="next" aria-label="下一首"><svg class="icon fill"><use href="#i-next"/></svg></button></div></div>
-<nav id="tabs" class="tabs" aria-label="主要页面"><span class="lens" aria-hidden="true"></span><button type="button" class="tab" data-nav="home"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg><span class="tab-label">主页</span></button><button type="button" class="tab" data-nav="discover"><svg class="icon" aria-hidden="true"><use href="#i-compass"/></svg><span class="tab-label">新发现</span></button><button type="button" class="tab" data-nav="radio"><svg class="icon" aria-hidden="true"><use href="#i-radio"/></svg><span class="tab-label">广播</span></button><button type="button" class="tab" data-nav="mine"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg><span class="tab-label">我的</span></button><button type="button" class="tab" data-nav="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span class="tab-label">搜索</span></button></nav><button type="button" id="compact-current" class="compact-nav" data-act="expand-dock" aria-label="展开导航"></button><button type="button" id="compact-search" class="compact-search" data-nav="search" aria-label="搜索"><svg class="icon"><use href="#i-search"/></svg></button><div class="dock-end"><button type="button" class="quiet" data-act="queue"><svg class="icon"><use href="#i-queue"/></svg>待播清单</button></div>
+<nav id="tabs" class="tabs" aria-label="主要页面"><span class="lens" aria-hidden="true"></span><button type="button" class="tab" data-nav="home"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg><span class="tab-label">主页</span></button><button type="button" class="tab" data-nav="discover"><svg class="icon" aria-hidden="true"><use href="#i-compass"/></svg><span class="tab-label">新发现</span></button><button type="button" class="tab" data-nav="radio"><svg class="icon" aria-hidden="true"><use href="#i-radio"/></svg><span class="tab-label">广播</span></button><button type="button" class="tab" data-nav="mine"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg><span class="tab-label">我的</span></button><button type="button" class="tab" data-nav="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span class="tab-label">搜索</span></button></nav><button type="button" id="compact-current" class="compact-nav" data-act="compact-go" aria-label="前往主页"></button><button type="button" id="compact-search" class="compact-search" data-nav="search" aria-label="搜索"><svg class="icon"><use href="#i-search"/></svg></button><div class="dock-end"><button type="button" class="quiet" data-act="queue"><svg class="icon"><use href="#i-queue"/></svg>待播清单</button></div>
 </footer>
 <dialog id="queue" class="dialog glass" aria-labelledby="queue-heading"><div class="dialog-head"><h2 id="queue-heading">接下来播放</h2><button type="button" class="glyph" data-act="close" aria-label="关闭待播"><svg class="icon"><use href="#i-close"/></svg></button></div><div id="queue-content"></div></dialog>
 <dialog id="account-panel" class="dialog glass account-panel" aria-label="账户"></dialog><dialog id="library-panel" class="dialog glass" aria-label="歌单"></dialog><audio id="real-audio" preload="none"></audio><div id="notice" class="notice glass" aria-live="polite"></div><div id="track-announcement" class="sr-track" aria-live="polite" aria-atomic="true"></div>
@@ -328,10 +328,14 @@ function exitGhost(){
  const a=layer.animate([{transform:'translateY(0) scale(1)',opacity:1},{transform:'translateY(62vh) scale(.93)',opacity:0}],{duration:330,easing:'cubic-bezier(.25,.68,.28,1)'});
  a.onfinish=a.oncancel=()=>layer.remove();
 }
-function afterListenNav(previous,focus){
+function afterListenNav(previous,focus,pageY=0){
  const restoring=previous==='playing'&&route===lastPage&&handheld.matches;
- if(restoring){window.scrollTo(0,listenOrigin.y);lastScroll=window.scrollY;setCompact(listenOrigin.compact&&lastScroll>18)}
- else{window.scrollTo(0,0);resetDock()}
+ if(restoring){window.scrollTo(0,listenOrigin.y);resetDockScroll();setCompact(listenOrigin.compact,false)}
+ else{
+  window.scrollTo(0,pageY);
+  if(handheld.matches&&pageY>DOCK_TOP&&window.scrollY>DOCK_TOP){resetDockScroll();setCompact(true,false)}
+  else resetDock();
+ }
  if(route==='playing'&&previous!=='playing'&&handheld.matches)main.firstElementChild?.classList.add('flow-enter');
  if(focus){
   const el=restoring?$('.dock-shell .mini-track'):route==='search'&&!handheld.matches?$('#flow-search'):main.querySelector('h1');
@@ -341,10 +345,12 @@ function afterListenNav(previous,focus){
 function switchNav(to,focus=false){
  if(!routes.includes(to)||to===route){if(to==='search')$('#flow-search')?.focus({preventScroll:true});return}
  const previous=route;
+ const restorePage=handheld.matches&&previous!=='playing'&&to!=='playing'&&(previous==='search'||to==='search');
+ if(restorePage)dockPageScroll.set(previous,Math.max(0,window.scrollY));
  if(to==='playing'&&previous!=='playing')enterListen();
  if(previous==='playing')exitGhost();
  history.pushState(null,'','#'+to);
- route=to;renderView();afterListenNav(previous,focus);
+ route=to;renderView();afterListenNav(previous,focus,restorePage?(dockPageScroll.get(to)||0):0);
 }
 function browserNav(){const target=readRoute();if(target===route)return;const previous=route;if(target==='playing')enterListen();if(previous==='playing')exitGhost();route=target;renderView();afterListenNav(previous,false)}
 window.addEventListener('popstate',browserNav);
@@ -607,7 +613,13 @@ function action(a,el){
  if(accountAction(a,el)||libraryAction(a,el))return;
  const t=Number(el?.dataset?.track);
  switch(a){
-  case 'expand-dock':setCompact(false);document.querySelector('#tabs [aria-current="page"]')?.focus({preventScroll:true});break;
+  case 'compact-go':{
+   const page=compactLeft.dataset.tab;
+   if(!page)break;
+   if(page!==route)switchNav(page,true);
+   else{window.scrollTo(0,0);resetDockScroll();setCompact(false);main.querySelector('h1')?.focus({preventScroll:true})}
+   break;
+  }
   case 'player-back':if(performance.now()>=gripIgnore)goListeningBack();break;
   case 'player-list-next':case 'player-list-history':mobileListMode=a.endsWith('next')?'next':'history';syncInlineChrome();$('#player-inline-content').scrollTop=0;break;
   case 'play-recent-inline':if(tracks[t]){if(t!==state.track)playbackFeedback('已从播放历史切换',t);launchContext(t,musicRecent(),'播放历史');renderQueue();}break;
@@ -708,6 +720,9 @@ const mixPresets=[['适合专注','安静听一会儿',[0,2]],['城市漫步','�
 let lastPage='home',lastScroll=0,compact=false,query='',drag=null,blockTabClick=0;
 
 let lastMainTab='home',dockRaf=0,dockProgress=0,dragRaf=0;
+const dockPageScroll=new Map();
+let dockScrollBase=0,dockAtTopSince=0,dockLastWheel=-Infinity,dockPull=null;
+const DOCK_TOP=2,DOCK_COLLAPSE_DEEP=56,DOCK_DOWN_INTENT=48,DOCK_PULL_INTENT=34;
 const dockNode=$('.dock-shell'),dockTabs=$('#tabs'),compactLeft=$('#compact-current'),compactRight=$('#compact-search');
 const tabs=[...dockTabs.querySelectorAll('.tab')];
 const lerpDock=(a,b,t)=>a+(b-a)*t;
@@ -724,7 +739,7 @@ function setNavigationState(){
  document.querySelectorAll('.tab[data-nav],.side-item').forEach(el=>{if(el.dataset.nav===active)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});
  if(compactLeft.dataset.tab!==item[0])compactLeft.innerHTML=icon(item[2]);
  compactLeft.dataset.tab=item[0];compactLeft.dataset.selected=String(active!=='search');
- compactLeft.setAttribute('aria-label',item[1]+'，展开导航');
+ compactLeft.setAttribute('aria-label','前往'+item[1]);
  if(active==='search')compactRight.setAttribute('aria-current','page');else compactRight.removeAttribute('aria-current');
  accountRefresh();
 }
@@ -805,17 +820,59 @@ function setCompact(v,animate=true){
  if(v&&dockTabs.contains(focused))(dockActive()==='search'?compactRight:compactLeft).focus({preventScroll:true});
  else if(!v&&(focused===compactLeft||focused===compactRight))tabs.find(tab=>tab.dataset.nav===dockActive())?.focus({preventScroll:true});
 }
-function resetDock(){setCompact(false,false);lastScroll=Math.max(0,window.scrollY)}
+function resetDockScroll(){
+ lastScroll=dockScrollBase=Math.max(0,window.scrollY);
+ dockAtTopSince=lastScroll<=DOCK_TOP?performance.now():0;
+ dockPull=null;dockLastWheel=-Infinity;
+}
+function resetDock(){setCompact(false,false);resetDockScroll()}
+function changeDockForGesture(v){
+ if(dockPull?.changed)return;
+ if(v===compact)return;
+ if(dockPull)dockPull.changed=true;
+ setCompact(v);
+}
+function pullOpenDock(){dockScrollBase=Math.max(0,window.scrollY);changeDockForGesture(false)}
+function usableDock(){return handheld.matches&&route!=='playing'&&!document.querySelector('dialog[open]')}
 window.addEventListener('scroll',()=>{
- const y=Math.max(0,window.scrollY);
- if(!handheld.matches){lastScroll=y;return}
- if(y<18){setCompact(false);lastScroll=y;return}
- const dy=y-lastScroll;if(Math.abs(dy)<9)return;
- if(dy>0&&y>55)setCompact(true);
- else if(dy<0)setCompact(false);
+ const y=Math.max(0,window.scrollY),dy=y-lastScroll;
+ if(y<=DOCK_TOP){if(lastScroll>DOCK_TOP||!dockAtTopSince)dockAtTopSince=performance.now()}
+ else dockAtTopSince=0;
  lastScroll=y;
+ if(!usableDock())return;
+ if(dy<0)dockScrollBase=y;
+ if(compact&&y<=DOCK_TOP&&dockPull?.startedCompact&&dockPull.returning&&!dockPull.changed){pullOpenDock();return}
+ // A short correction or arriving at the top does not change dock mode.
+ if(!compact&&dy>0&&y>=DOCK_COLLAPSE_DEEP&&y-dockScrollBase>=DOCK_DOWN_INTENT)changeDockForGesture(true);
 },{passive:true});
-handheld.addEventListener('change',()=>{setCompact(false,false);lastScroll=Math.max(0,window.scrollY)});
+window.addEventListener('touchstart',e=>{
+ if(!usableDock()||e.touches.length!==1||e.target.closest('input,textarea,.dock-shell')){dockPull=null;return}
+ const t=e.changedTouches[0],from=Math.max(0,window.scrollY);
+ dockPull={id:t.identifier,x:t.clientX,y:from<=DOCK_TOP?t.clientY:null,startX:t.clientX,startY:t.clientY,from,at:performance.now(),changed:false,startedCompact:compact,returning:false};
+},{passive:true});
+window.addEventListener('touchmove',e=>{
+ if(!compact||!dockPull?.startedCompact||dockPull.changed||!usableDock()||e.touches.length!==1)return;
+ const t=[...e.touches].find(t=>t.identifier===dockPull.id);if(!t)return;
+ const fromStart=t.clientY-dockPull.startY;
+ dockPull.returning=dockPull.from>DOCK_TOP&&fromStart>=DOCK_PULL_INTENT&&fromStart>Math.abs(t.clientX-dockPull.startX)*1.25;
+ if(window.scrollY>DOCK_TOP){dockPull.y=null;return}
+ if(dockPull.returning){pullOpenDock();return}
+ if(dockPull.y===null){dockPull.x=t.clientX;dockPull.y=t.clientY;return}
+ const dy=t.clientY-dockPull.y;
+ if(dy<0){dockPull.y=t.clientY;dockPull.x=t.clientX;return}
+ if(dy>=DOCK_PULL_INTENT&&dy>Math.abs(t.clientX-dockPull.x)*1.25){pullOpenDock()}
+},{passive:true});
+for(const name of ['touchend','touchcancel'])window.addEventListener(name,()=>{dockPull=null},{passive:true});
+window.addEventListener('wheel',e=>{
+ const now=performance.now(),fresh=now-dockLastWheel>145;dockLastWheel=now;
+ if(compact&&usableDock()&&fresh&&e.deltaY<0&&Math.abs(e.deltaY)>Math.abs(e.deltaX)&&window.scrollY<=DOCK_TOP&&now-dockAtTopSince>115)pullOpenDock();
+},{passive:true});
+window.addEventListener('keydown',e=>{
+ if(e.key==='Home'&&compact&&usableDock()&&!e.target.closest('input,textarea,[contenteditable]')){
+  window.scrollTo(0,0);pullOpenDock();
+ }
+});
+handheld.addEventListener('change',resetDock);
 function renderDockDrag(){
  if(!drag?.used)return;
  const scale=drag.rect.width/5,previous=drag.offset;
